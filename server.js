@@ -29,12 +29,7 @@ app.use('/api/documents', documentRoutes);
 const PORT = process.env.PORT || 5000;
 
 app.listen(PORT, async () => {
-    const listener = await ngrok.forward({
-        addr: PORT,
-        domain: "unwound-backfield-rework.ngrok-free.dev",
-        authtoken_from_env: true,
-    })
-    console.log(`server is running on PORT ${listener.url()}`)
+    console.log(`server is running on PORT ${PORT}`)
 });
 
 app.use('/api/ai', aiRoutes);
