@@ -33,6 +33,42 @@ router.get('/test', async (req, res) => {
   }
 });
 
+// Get logged-in user's daily AI analysis usage
+router.get('/usage', authMiddleware, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `
+        SELECT COALESCE(usage.successful_analyses, 0)::int AS used
+        FROM (
+          SELECT (NOW() AT TIME ZONE 'Asia/Kolkata')::date AS usage_date
+        ) AS today
+        LEFT JOIN ai_analysis_usage AS usage
+          ON usage.user_id = $1
+          AND usage.usage_date = today.usage_date
+      `,
+      [req.user.userId],
+    );
+
+    const used = Number(result.rows[0].used);
+
+    return res.json({
+      status: 'success',
+      usage: {
+        limit: DAILY_ANALYSIS_LIMIT,
+        used,
+        remaining: Math.max(0, DAILY_ANALYSIS_LIMIT - used),
+      },
+    });
+  } catch (error) {
+    console.error('Daily usage error:', error);
+
+    return res.status(500).json({
+      status: 'error',
+      message: 'Unable to fetch daily analysis usage.',
+    });
+  }
+});
+
 // Analyze extracted document text
 router.post('/analyze', authMiddleware, async (req, res) => {
   let client;
