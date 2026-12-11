@@ -6,6 +6,7 @@ require('dotenv').config();
 const documentRoutes = require('./routes/documentRoutes');
 const aiRoutes = require('./routes/aiRoutes');
 const pdfRoutes = require('./routes/pdfRoutes');
+const authRoutes = require('./routes/authRoutes');
 const { initializeDatabase } = require('./config/db');
 const app = express();
 
@@ -46,3 +47,4 @@ startServer();
 
 app.use('/api/ai', aiRoutes);
 app.use('/api/pdf', pdfRoutes);
+app.use('/api/auth', authRoutes);
