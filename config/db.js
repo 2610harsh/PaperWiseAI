@@ -51,6 +51,31 @@ const initializeDatabase = async () => {
 
   console.log('Users table is ready');
 
+  // EMAIL OTP TABLE
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS email_otps (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+      user_id UUID NOT NULL
+        REFERENCES users(id) ON DELETE CASCADE,
+
+      purpose VARCHAR(30) NOT NULL
+        CHECK (purpose IN ('registration', 'password_reset')),
+
+      otp_hash TEXT NOT NULL,
+
+      expires_at TIMESTAMP NOT NULL,
+
+      attempts INTEGER NOT NULL DEFAULT 0,
+
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+      UNIQUE (user_id, purpose)
+    );
+  `);
+
+  console.log('Email OTP table is ready');
+
   // DAILY AI ANALYSIS USAGE TABLE
   await pool.query(`
     CREATE TABLE IF NOT EXISTS ai_analysis_usage (
