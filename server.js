@@ -6,6 +6,7 @@ require('dotenv').config();
 const documentRoutes = require('./routes/documentRoutes');
 const aiRoutes = require('./routes/aiRoutes');
 const pdfRoutes = require('./routes/pdfRoutes');
+const { initializeDatabase } = require('./config/db');
 const app = express();
 
 app.use(cors({
@@ -28,9 +29,20 @@ app.get('/api/health', (req, res) => {
 app.use('/api/documents', documentRoutes);
 const PORT = process.env.PORT || 5000;
 
-app.listen(PORT, async () => {
-    console.log(`server is running on PORT ${PORT}`)
-});
+const startServer = async () => {
+  try {
+    await initializeDatabase();
+
+    app.listen(PORT, () => {
+      console.log(`Server is running on PORT ${PORT}`);
+    });
+  } catch (error) {
+    console.error('Database initialization failed:', error);
+    process.exit(1);
+  }
+};
+
+startServer();
 
 app.use('/api/ai', aiRoutes);
 app.use('/api/pdf', pdfRoutes);
