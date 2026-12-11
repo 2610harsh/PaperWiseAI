@@ -17,6 +17,7 @@ pool.on('error', error => {
 });
 
 const initializeDatabase = async () => {
+  // USERS TABLE
   await pool.query(`
     CREATE TABLE IF NOT EXISTS users (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -42,12 +43,29 @@ const initializeDatabase = async () => {
     );
   `);
 
+  // UNIQUE EMAIL INDEX
   await pool.query(`
     CREATE UNIQUE INDEX IF NOT EXISTS users_email_lower_unique
     ON users (LOWER(email));
   `);
 
   console.log('Users table is ready');
+
+  // DAILY AI ANALYSIS USAGE TABLE
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS ai_analysis_usage (
+      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+
+      usage_date DATE NOT NULL,
+
+      successful_analyses INTEGER NOT NULL DEFAULT 0
+        CHECK (successful_analyses >= 0),
+
+      PRIMARY KEY (user_id, usage_date)
+    );
+  `);
+
+  console.log('AI analysis usage table is ready');
 };
 
 module.exports = {

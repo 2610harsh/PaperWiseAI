@@ -3,10 +3,15 @@ const express = require('express');
 
 const router = express.Router();
 
+const { pool } = require('../config/db');
+const authMiddleware = require('../middleware/authMiddleware');
+
 const {
   testGemini,
   analyzeDocuments,
 } = require('../services/geminiService');
+
+const DAILY_ANALYSIS_LIMIT = 3;
 
 // Test Gemini connection
 router.get('/test', async (req, res) => {
@@ -29,10 +34,16 @@ router.get('/test', async (req, res) => {
 });
 
 // Analyze extracted document text
-router.post('/analyze', async (req, res) => {
+router.post('/analyze', authMiddleware, async (req, res) => {
+  let client;
+  let transactionStarted = false;
+
   try {
+    const userId = req.user.userId;
+
     const { documents = [] } = req.body;
 
+    // Validate documents
     if (!Array.isArray(documents)) {
       return res.status(400).json({
         status: 'error',
@@ -90,20 +101,118 @@ router.post('/analyze', async (req, res) => {
       });
     }
 
+    // Start database transaction
+    client = await pool.connect();
+
+    await client.query('BEGIN');
+    transactionStarted = true;
+
+    // Lock this user's quota to prevent simultaneous requests
+    await client.query(
+      `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
+      [userId],
+    );
+
+    // Get current date in Indian Standard Time
+    const dateResult = await client.query(`
+      SELECT (NOW() AT TIME ZONE 'Asia/Kolkata')::date AS usage_date
+    `);
+
+    const usageDate = dateResult.rows[0].usage_date;
+
+    // Get current daily usage
+    const usageResult = await client.query(
+      `
+        SELECT successful_analyses
+        FROM ai_analysis_usage
+        WHERE user_id = $1
+          AND usage_date = $2
+      `,
+      [userId, usageDate],
+    );
+
+    const used = usageResult.rows.length
+      ? usageResult.rows[0].successful_analyses
+      : 0;
+
+    // Check daily limit
+    if (used >= DAILY_ANALYSIS_LIMIT) {
+      await client.query('ROLLBACK');
+      transactionStarted = false;
+
+      return res.status(429).json({
+        status: 'error',
+        code: 'DAILY_LIMIT_REACHED',
+        message:
+          'You have reached your daily limit of 3 successful analyses. Please try again after midnight IST.',
+        limit: DAILY_ANALYSIS_LIMIT,
+        used,
+        remaining: 0,
+      });
+    }
+
+    // Run AI analysis
+    // Failed analyses will not consume the daily quota.
     const analysis = await analyzeDocuments(validDocuments);
 
-    res.json({
+    // Increase usage only after successful AI analysis
+    const updateResult = await client.query(
+      `
+        INSERT INTO ai_analysis_usage (
+          user_id,
+          usage_date,
+          successful_analyses
+        )
+        VALUES ($1, $2, 1)
+
+        ON CONFLICT (user_id, usage_date)
+        DO UPDATE SET
+          successful_analyses =
+            ai_analysis_usage.successful_analyses + 1
+
+        RETURNING successful_analyses
+      `,
+      [userId, usageDate],
+    );
+
+    const updatedCount = updateResult.rows[0].successful_analyses;
+
+    // Commit successful analysis and usage
+    await client.query('COMMIT');
+    transactionStarted = false;
+
+    return res.json({
       status: 'success',
       message: 'Document analysis completed.',
       analysis,
+      usage: {
+        limit: DAILY_ANALYSIS_LIMIT,
+        used: updatedCount,
+        remaining: DAILY_ANALYSIS_LIMIT - updatedCount,
+      },
     });
+
   } catch (error) {
+    // Rollback if anything fails
+    if (client && transactionStarted) {
+      try {
+        await client.query('ROLLBACK');
+      } catch (rollbackError) {
+        console.error('Transaction rollback error:', rollbackError);
+      }
+    }
+
     console.error('Document analysis error:', error);
 
-    res.status(500).json({
+    return res.status(500).json({
       status: 'error',
       message: error.message || 'Unable to analyze documents.',
     });
+
+  } finally {
+    if (client) {
+      client.release();
+    }
   }
 });
 
